@@ -15,9 +15,12 @@ Bytes are numbered 0–7, bit masks in hex (`0x10` = bit 4), multi-byte values b
 | `0x181` | ECM | 2 | Indicated torque | `(b2 − 50) * 2` Nm, calculated from air mass, includes friction, see [Torque](#torque) |
 | `0x181` | ECM | 3 | Accelerator pedal | `(b3 − 16) * 100 / 208` %, `0x10` released, `0xE0` floored |
 | `0x181` | ECM | 4 | Requested net torque | `(b4 − 50) * 2` Nm, idle ≈ 52, overrun ≤ 46, full load ≈ 96–102 |
+| `0x181` | ECM | 6 | Ignition timing (final) | `110 − b6` ° BTDC (same value as OBD PID 0E) |
 | `0x1F9` | ECM | 0 · `0x20` | Engine running | set = running |
 | `0x1F9` | ECM | 0 · `0x40` | Radiator fan request | set = fan on (from ≈ 95 °C) |
+| `0x1F9` | ECM | 1 | Throttle position | `b1 / 2.55` % (same scale as OBD PID 11), ≈ 7 at warm idle |
 | `0x1F9` | ECM | 2–3 | Engine speed (copy) | as `0x181` bytes 0–1 |
+| `0x1F9` | ECM | 4 | Air mass | whole g/s (upper byte of the ECM air mass), ≈ 3 at idle |
 | `0x215` | IPDM | 1 · `0x03` | Starter engaged | ≈ 1 s while cranking |
 | `0x215` | IPDM | 1 · `0x40` | Reverse switch | set = reverse |
 | `0x284` | ABS | 0–1 / 2–3 | Wheel speed front right / front left | `raw16 * 1.12 / 256` km/h |
@@ -43,7 +46,10 @@ Bytes are numbered 0–7, bit masks in hex (`0x10` = bit 4), multi-byte values b
 | `0x511` | ECM | 0 | Immobilizer status | `0` normal, `5` authentication frame (NATS), see [Immobilizer](#immobilizer) |
 | `0x511` | ECM | 1–6 | Immobilizer value | 32-bit + 16-bit field, counter when running, rolling code at key-on |
 | `0x551` | ECM | 1 | Fuel injection counter | 8-bit counter, **≈ 0.092 ml per count** |
+| `0x551` | ECM | 2 | Front O2 sensor | `b2 / 100` V, switches ≈ 0.10 / 0.82 V in closed loop, ≈ 0.29 V the first ≈ 9 s after a cold start |
 | `0x551` | ECM | 3 · `0x20` | MIL (check engine) | on with ignition until the engine runs |
+| `0x551` | ECM | 3 · `0x80` | Status flag (meaning open) | set 2 s after ignition on with the engine stopped, clears when cranking, set again ≈ 3 s after the start |
+| `0x551` | ECM | 4 | Intake air temperature | `b4 − 50` °C |
 | `0x551` | ECM | 5 · `0x03` | Engine status | `0` stop, `1` stall, `2` run, `3` crank |
 | `0x5C5` | Meter | 0 · `0x04` | Handbrake | set = engaged |
 | `0x5C5` | Meter | 0 · `0x20` | Fuel below sender range | while `0x2DE` reads `0xFFFF` |
