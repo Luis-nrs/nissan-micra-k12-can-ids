@@ -1,0 +1,127 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index e1369b8..20bd59e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -87,7 +87,7 @@ endfunction()
+ #can't really automate the targets because sourcefiles and linkerscripts vary
+ 
+ add_executable(npk_SH7051 ${NISSAN_SRCS} platf_7050.c pl_flash_7051.c)
+-add_executable(npk_SH7054 ${NISSAN_SRCS} platf_7055.c pl_flash_7055_350nm.c)
++add_executable(npk_SH7054 ${NISSAN_SRCS} platf_7055.c pl_flash_7054.c)
+ add_executable(npk_SH7055_35 ${NISSAN_SRCS} platf_7055.c pl_flash_7055_350nm.c)
+ add_executable(npk_SH7055_18 ${NISSAN_SRCS} platf_7055.c pl_flash_705x_180nm.c)
+ add_executable(npk_SH7058 ${NISSAN_SRCS} platf_7055.c pl_flash_705x_180nm.c)
+@@ -97,7 +97,11 @@ add_executable(ssmk_SH7055_18 ${SUBARU_SRCS} platf_7055.c pl_flash_705x_180nm.c)
+ 
+ # Select proper linker script
+ target_link_options(npk_SH7051 PRIVATE -T ${CMAKE_SOURCE_DIR}/ldscripts/lkr_7051.ld)
+-target_link_options(npk_SH7054 PRIVATE -T ${CMAKE_SOURCE_DIR}/ldscripts/lkr_7054.ld)
++if(RETTUNG)
++  target_link_options(npk_SH7054 PRIVATE -T ${CMAKE_SOURCE_DIR}/ldscripts/lkr_7054_rett.ld)
++else()
++  target_link_options(npk_SH7054 PRIVATE -T ${CMAKE_SOURCE_DIR}/ldscripts/lkr_7054.ld)
++endif()
+ target_link_options(npk_SH7055_35 PRIVATE -T ${CMAKE_SOURCE_DIR}/ldscripts/lkr_7055_7058.ld)
+ target_link_options(npk_SH7055_18 PRIVATE -T ${CMAKE_SOURCE_DIR}/ldscripts/lkr_7055_7058.ld)
+ target_link_options(npk_SH7058 PRIVATE -T ${CMAKE_SOURCE_DIR}/ldscripts/lkr_7055_7058.ld)
+@@ -124,4 +128,4 @@ add_kernel(ssmk SH7058)
+ add_kernel(ssmk SH7055_18)
+ 
+ # temp WIP 7054 : don't compile
+-set_target_properties(npk_SH7054 PROPERTIES EXCLUDE_FROM_ALL 1 EXCLUDE_FROM_DEFAULT_BUILD 1)
++# 7054: own flash driver pl_flash_7054.c
+diff --git a/cmd_parser.c b/cmd_parser.c
+index 2db2f17..90f8781 100644
+--- a/cmd_parser.c
++++ b/cmd_parser.c
+@@ -692,7 +692,25 @@ void cmd_loop(void) {
+ 				iso_clearmsg(&msg);
+ 				break;
+ 			case SID_RECUID:
++#ifdef SH7054
++				{
++					// " T0625" after the id: nisprog prints it on connect, flash_ecu.py checks it
++					static u8 id[sizeof(npk_ver_string) + 6];
++					u16 t = platf_takt();
++					unsigned n = sizeof(npk_ver_string) - 1;
++					memcpy(id, npk_ver_string, n);
++					id[n++] = ' ';
++					id[n++] = 'T';
++					id[n++] = '0' + (t / 1000) % 10;
++					id[n++] = '0' + (t / 100) % 10;
++					id[n++] = '0' + (t / 10) % 10;
++					id[n++] = '0' + t % 10;
++					id[n++] = 0;
++					iso_sendpkt(id, n);
++				}
++#else
+ 				iso_sendpkt(npk_ver_string, sizeof(npk_ver_string));
++#endif
+ 				iso_clearmsg(&msg);
+ 				break;
+ 			case SID_CONF:
+diff --git a/mfg_nissan.c b/mfg_nissan.c
+index e002c95..c2495d6 100644
+--- a/mfg_nissan.c
++++ b/mfg_nissan.c
+@@ -27,9 +27,16 @@ struct rj_preload {
+ /** parse "preload" info 
+  */
+ void init_mfg(void) {
++#ifdef RETTUNG
++	/* Started from the loader (block 0, service 80 0E): no metadata, 8000-8422 is erased.
++	 * The loader itself toggles the external WDT on PEDR 0xFFFFF738 bit 13 (ROM 0x2BE). */
++	wdt_dr = (u16 *) 0xFFFFF738;
++	wdt_pin = 0x2000;
++#else
+ 	struct rj_preload *rjp = (struct rj_preload *)RAMJUMP_PRELOAD_META;
+ 	/* get pin info */
+ 	wdt_dr = (u16 *) ((rjp->wdt_portH << 16) | (rjp->wdt_portL));
+ 	wdt_pin = rjp->wdt_pin;
++#endif
+ }
+ 
+diff --git a/platf.h b/platf.h
+index b26db2d..1d5fb06 100644
+--- a/platf.h
++++ b/platf.h
+@@ -146,6 +146,9 @@ uint32_t platf_flash_wb(uint32_t dest, uint32_t src, uint32_t len);
+ /***** Init funcs ****/
+ 
+ 
++/** SH7054: ATU1 ticks during a fixed cpu loop, see pl_flash_7054.c */
++uint16_t platf_takt(void);
++
+ /** init platform-specific stuff : SCI, clocks, interrupts, WDT etc */
+ void init_platf(void);
+ 
+diff --git a/platf_7055.c b/platf_7055.c
+index 3ad64f8..1c2e964 100644
+--- a/platf_7055.c
++++ b/platf_7055.c
+@@ -36,6 +36,10 @@
+ 
+ /* init SCI to continue comms on K line */
+ static void init_sci(void) {
++#ifdef RETTUNG
++	NPK_SCI.SCR.BYTE &= 0x0F;	//TE, RE, TIE, RIE off: SMR may only change now
++	NPK_SCI.SMR.BYTE = 0;	//8N1, Pclk/1 (loader left 8E1)
++#endif
+ 	NPK_SCI.SCR.BYTE &= 0x2F;	//clear TXIE, RXIE, RE
+ 	NPK_SCI.SCR.BIT.TE = 1;	//enable TX
+ 	return;
+@@ -240,6 +244,14 @@ static void init_wdt(void) {
+  */
+ void die(void) {
+ 	set_imask(0x0F);
++#ifdef SH7054
++	// trapa 0x3F runs the ROM from 0x104 without a hardware reset, so RAMER survives it
++#ifdef RAMTEST
++	FLASH.RAMER.BYTE = 0x0F;	//RAMS + EB7: block 7 reads RAM, whole flash write-protected by hardware
++#else
++	FLASH.RAMER.BYTE = 0;
++#endif
++#endif
+ 	set_vbr(0);
+ 	trapa(0x3F);
+ 	//unreachable

@@ -1,0 +1,48 @@
+diff --git a/npk_backend.c b/npk_backend.c
+index 2d4aa4e..f746657 100644
+--- a/npk_backend.c
++++ b/npk_backend.c
+@@ -69,6 +69,23 @@ const struct flashblock fblocks_7055[] = {
+ 	{0x00070000,    0x00010000},
+ };
+ 
++const struct flashblock fblocks_7054[] = {
++	{0x00000000,    0x00001000},
++	{0x00001000,    0x00001000},
++	{0x00002000,    0x00001000},
++	{0x00003000,    0x00001000},
++	{0x00004000,    0x00001000},
++	{0x00005000,    0x00001000},
++	{0x00006000,    0x00001000},
++	{0x00007000,    0x00001000},
++	{0x00008000,    0x00008000},
++	{0x00010000,    0x00010000},
++	{0x00020000,    0x00010000},
++	{0x00030000,    0x00010000},
++	{0x00040000,    0x00010000},
++	{0x00050000,    0x00010000},
++};
++
+ const struct flashblock fblocks_7051[] = {
+ 	{0x00000000,    0x00008000},
+ 	{0x00008000,    0x00008000},
+@@ -86,6 +103,7 @@ const struct flashblock fblocks_7051[] = {
+ 
+ const struct flashdev_t flashdevices[] = {
+ 	{ "7051", SH7051, 256 * 1024, 12, fblocks_7051 },
++	{ "7054", SH7054, 384 * 1024, 14, fblocks_7054 },
+ 	{ "7055", SH7055, 512 * 1024, 16, fblocks_7055 },
+ 	{ "7058", SH7058, 1024 * 1024, 16, fblocks_7058 },
+ 	{ NULL, SH_INVALID, 0, 0, NULL },
+diff --git a/npk_backend.h b/npk_backend.h
+index 55d2ad5..4a3111e 100644
+--- a/npk_backend.h
++++ b/npk_backend.h
+@@ -17,6 +17,7 @@
+ 
+ enum mcu_type {
+ 	SH7051,
++	SH7054,		//SH7054F, 384k (Micra K12 MEC37)
+ 	SH7055,		//for the purpose of flash block areas, the 180 and 350nm versions of SH7055 are identical
+ 	//SH7055_35,
+ 	//SH7055_18,
